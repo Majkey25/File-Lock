@@ -9,11 +9,31 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"filippo.io/age"
 )
 
 const ageHeader = "age-encryption.org/v1\n"
+
+func cleanPath(path string) (string, error) {
+	// Trailing whitespace can be part of the filename, including in saved paths.
+	path = strings.TrimLeftFunc(path, unicode.IsSpace)
+	if strings.HasPrefix(path, `"`) {
+		path = strings.TrimSpace(path)
+		if len(path) >= 2 && path[len(path)-1] == '"' {
+			path = path[1 : len(path)-1]
+		}
+	}
+	return cleanLocalPath(path)
+}
+
+func filePaths(target string) (plain, vault string) {
+	if ext := filepath.Ext(target); strings.EqualFold(ext, ".age") {
+		return strings.TrimSuffix(target, ext), target
+	}
+	return target, target + ".age"
+}
 
 func encrypted(f *os.File) (bool, error) {
 	var header [len(ageHeader)]byte
@@ -24,10 +44,21 @@ func encrypted(f *os.File) (bool, error) {
 	return n == len(header) && string(header[:]) == ageHeader, nil
 }
 
-func transform(path, password string, lock bool) (destination string, result error) {
-	path, err := cleanPath(path)
+func transform(target, password string, lock bool) (destination string, result error) {
+	target, err := cleanPath(target)
 	if err != nil {
 		return "", err
+	}
+	plain, vault := filePaths(target)
+	if vault == target {
+		// Removing .age can expose an invalid filename, e.g. a trailing dot on Windows.
+		if checked, err := cleanPath(plain); err != nil || checked != plain {
+			return "", errors.New("rename the .age file so it restores to a valid filename")
+		}
+	}
+	path, destination := plain, vault
+	if !lock {
+		path, destination = vault, plain
 	}
 	releaseParents, err := holdParents(path)
 	if err != nil {
@@ -51,24 +82,18 @@ func transform(path, password string, lock bool) (destination string, result err
 			result = errors.Join(result, stage.Close())
 		}
 		if stageDir != "" {
-			if err := cleanupStage(stageDir); err != nil {
-				result = errors.Join(result, fmt.Errorf("remove staging directory %q manually; it may contain plaintext: %w", stageDir, err))
-			}
+			result = errors.Join(result, cleanupStage(stageDir))
 		}
 	}()
 	isEncrypted, err := encrypted(source)
 	if err != nil {
 		return "", err
 	}
-	if lock && (isEncrypted || strings.HasSuffix(strings.ToLower(path), ".age")) {
+	if lock && (isEncrypted || strings.EqualFold(filepath.Ext(path), ".age")) {
 		return "", errors.New("file is already encrypted or has a reserved .age extension")
 	}
-	if !lock && (!isEncrypted || !strings.HasSuffix(strings.ToLower(path), ".age")) {
+	if !lock && !isEncrypted {
 		return "", errors.New("unlock requires a binary age file ending in .age")
-	}
-	destination = path + ".age"
-	if !lock {
-		destination = path[:len(path)-4]
 	}
 	if _, err := os.Lstat(destination); !errors.Is(err, os.ErrNotExist) {
 		return "", errors.New("destination already exists or cannot be checked; nothing was changed")
@@ -97,7 +122,7 @@ func transform(path, password string, lock bool) (destination string, result err
 		return "", err
 	}
 	if err := removeSource(source, stageDir, originalInfo); err != nil {
-		return destination, fmt.Errorf("output is safe at %q, but source removal failed; BOTH copies remain: %w", destination, err)
+		return destination, fmt.Errorf("published %q, but source removal failed; check both paths before cleanup: %w", destination, err)
 	}
 	return destination, nil
 }
@@ -142,11 +167,15 @@ func encryptVerified(out *os.File, in io.ReadSeeker, password string) error {
 }
 
 func cleanupStage(dir string) error {
-	if err := os.Remove(filepath.Join(dir, "data")); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
+	err := os.Remove(filepath.Join(dir, "data"))
+	if err == nil || errors.Is(err, os.ErrNotExist) {
+		// A quarantined source must survive every failure, including cleanup.
+		err = os.Remove(dir)
 	}
-	// A quarantined source must survive every failure, including cleanup.
-	return os.Remove(dir)
+	if err != nil {
+		return fmt.Errorf("check staging directory %q for plaintext and recover any file named 'original' before cleanup: %w", dir, err)
+	}
+	return nil
 }
 
 func decryptTo(out io.Writer, in io.Reader, password string) error {

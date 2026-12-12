@@ -12,8 +12,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func cleanPath(input string) (string, error) {
-	path := strings.Trim(strings.TrimSpace(input), `"`)
+func cleanLocalPath(path string) (string, error) {
 	if !filepath.IsAbs(path) || len(path) < 3 || path[1] != ':' || strings.Contains(path[2:], ":") {
 		return "", errors.New("use a full local file path, such as C:\\Documents\\notes.txt")
 	}

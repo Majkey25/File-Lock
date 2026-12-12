@@ -1,3 +1,9 @@
+# File Lock v1.1.1
+
+* Preserve significant whitespace in saved paths and the exact extension when relocking a moved vault.
+* Report conflicting copies, missing files and mismatched age headers before asking for a passphrase.
+* Explain how to recover a retained original when cleanup fails.
+
 # File Lock v1.1.0
 
 * Add Linux x64/ARM64 and macOS Intel/Apple Silicon executables.

@@ -14,7 +14,7 @@ import (
 	"golang.org/x/term"
 )
 
-const version = "1.1.0"
+const version = "1.1.1"
 
 func configPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -26,7 +26,7 @@ func configPath() (string, error) {
 
 func readLine(reader *bufio.Reader) (string, error) {
 	line, err := reader.ReadString('\n')
-	return strings.TrimSpace(line), err
+	return strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r"), err
 }
 
 func passphrase(confirm bool) (string, error) {
@@ -107,39 +107,72 @@ func setup(reader *bufio.Reader, config string) (string, error) {
 	return path, nil
 }
 
-func selectedFile(target string, lock bool) (string, error) {
-	if target == "" {
-		return "", errors.New("press 0 to select a file first")
-	}
-	if lock {
-		return target, nil
-	}
-	if strings.HasSuffix(strings.ToLower(target), ".age") {
-		return target, nil
-	}
-	return target + ".age", nil
-}
+type fileState string
 
-func status(target string) string {
+const (
+	noSelection fileState = "No file selected"
+	unlocked    fileState = "Unlocked"
+	locked      fileState = "Locked"
+	bothCopies  fileState = "Both copies exist | check them before continuing"
+	unavailable fileState = "Missing or inaccessible | close other editors or use 0 to select the file"
+	badHeader   fileState = "No binary age header | check the file before trying to unlock it"
+	badName     fileState = "Age header found | restore the .age extension and select the file again"
+)
+
+func status(target string) fileState {
 	if target == "" {
-		return "No file selected"
+		return noSelection
 	}
-	plain, vault := target, target+".age"
-	if strings.HasSuffix(strings.ToLower(target), ".age") {
-		plain, vault = target[:len(target)-4], target
-	}
+	plain, vault := filePaths(target)
 	_, p := os.Lstat(plain)
 	_, v := os.Lstat(vault)
 	if p == nil && v == nil {
-		return "Both copies exist | check them before continuing"
+		return bothCopies
 	}
 	if p == nil && errors.Is(v, os.ErrNotExist) {
-		return "Unlocked"
+		return inspectFile(plain, unlocked)
 	}
 	if v == nil && errors.Is(p, os.ErrNotExist) {
-		return "Locked"
+		return inspectFile(vault, locked)
 	}
-	return "Missing or inaccessible | use setup after moving the file"
+	return unavailable
+}
+
+// A filename alone cannot identify a vault. Unlock still authenticates the whole file.
+func inspectFile(path string, expected fileState) fileState {
+	f, err := openSource(path)
+	if err != nil {
+		return unavailable
+	}
+	hasHeader, err := encrypted(f)
+	if closeErr := f.Close(); err != nil || closeErr != nil {
+		return unavailable
+	}
+	if expected == locked && !hasHeader {
+		return badHeader
+	}
+	if expected == unlocked && hasHeader {
+		return badName
+	}
+	return expected
+}
+
+func (state fileState) checkAction(lock bool) error {
+	switch state {
+	case noSelection:
+		return errors.New("press 0 to select a file first")
+	case locked:
+		if lock {
+			return errors.New("only the .age file exists; choose 2 to unlock it")
+		}
+	case unlocked:
+		if !lock {
+			return errors.New("no .age file found; use setup if you moved it")
+		}
+	default:
+		return errors.New(string(state))
+	}
+	return nil
 }
 
 func run(reader *bufio.Reader) error {
@@ -168,6 +201,7 @@ func run(reader *bufio.Reader) error {
 			}
 			return err
 		}
+		choice = strings.TrimSpace(choice)
 		switch strings.ToLower(choice) {
 		case "q":
 			return nil
@@ -181,11 +215,8 @@ func run(reader *bufio.Reader) error {
 			}
 		case "1", "2":
 			lock := choice == "1"
-			path, err := selectedFile(target, lock)
+			err := status(target).checkAction(lock)
 			if err == nil {
-				if lock && strings.HasSuffix(strings.ToLower(path), ".age") {
-					path = path[:len(path)-4]
-				}
 				var password string
 				if lock {
 					fmt.Println("\n  Keep your passphrase. There is no reset or recovery key.")
@@ -194,7 +225,7 @@ func run(reader *bufio.Reader) error {
 				if err == nil {
 					fmt.Println("  Working. Keep this window open...")
 					var output string
-					output, err = transform(path, password, lock)
+					output, err = transform(target, password, lock)
 					password = ""
 					if err == nil {
 						fmt.Printf("\n  Done: %s\n", output)

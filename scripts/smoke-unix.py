@@ -16,7 +16,10 @@ def main() -> None:
     scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="cli-", dir=scratch) as temporary:
         root = Path(temporary).resolve()
-        source = root / "notes.bin"
+        source = root / "notes.bin "
+        neighbor = root / "notes.bin"
+        neighbor.write_bytes(b"other file")
+        vault = Path(str(source) + ".age")
         original = bytes(range(256)) * 8
         source.write_bytes(original)
         environment = os.environ.copy()
@@ -54,8 +57,13 @@ def main() -> None:
             expect("[Q] Quit")
             send("0")
             expect("Paste the full path")
-            send(str(source))
+            send(f'"{source}"')
             expect("Path saved")
+            vault.write_bytes(b"existing destination")
+            send("1")
+            expect("Error: Both copies exist")
+            assert vault.read_bytes() == b"existing destination", "Destination changed"
+            vault.unlink()
             send("1")
             expect("Passphrase:")
             send("short")
@@ -69,7 +77,7 @@ def main() -> None:
             expect("Done:")
             lock_seconds = time.monotonic() - started
             assert not source.exists(), "Lock left plaintext at the source path"
-            vault = Path(str(source) + ".age")
+            assert neighbor.read_bytes() == b"other file", "Lock changed a neighbor"
             encrypted = vault.read_bytes()
             send("2")
             expect("Passphrase:")

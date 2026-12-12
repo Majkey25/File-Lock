@@ -33,30 +33,73 @@ func TestSetupPersistsOnlyPath(t *testing.T) {
 	}
 }
 
+func TestSetupKeepsSignificantWhitespace(t *testing.T) {
+	dir := t.TempDir()
+	config := filepath.Join(dir, "config", "target.txt")
+	neighbor := filepath.Join(dir, "notes")
+	path := neighbor + "\u00a0"
+	writeFixture(t, neighbor, []byte("other file"))
+	writeFixture(t, path, []byte("selected"))
+	for _, line := range []string{path + "\n", `"` + path + "\"\r\n"} {
+		got, err := setup(bufio.NewReader(strings.NewReader(line)), config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := cleanPath(string(contents(t, config)))
+		if err != nil || saved != got || string(contents(t, saved)) != "selected" {
+			t.Fatalf("setup selected %q, reloaded %q: %v", got, saved, err)
+		}
+	}
+}
+
+func TestMenuRejectsMislabeledFilesBeforePassphrase(t *testing.T) {
+	dir := t.TempDir()
+	for _, file := range []struct {
+		name string
+		data string
+	}{
+		{"report.age", "ordinary text"},
+		{"report.AgE", ""},
+		{"report.txt", ageHeader},
+	} {
+		path := filepath.Join(dir, file.name)
+		writeFixture(t, path, []byte(file.data))
+		if state := status(path); state.checkAction(true) == nil || state.checkAction(false) == nil {
+			t.Errorf("%s unexpectedly allowed an operation with state %q", file.name, state)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestMenuStatesAndMovedVault(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "notes.txt")
-	if status("") != "No file selected" {
+	if state := status(""); state != "No file selected" || state.checkAction(true) == nil {
 		t.Fatal("empty state wrong")
 	}
+	if state := status(path); state != unavailable || state.checkAction(true) == nil || state.checkAction(false) == nil {
+		t.Fatal("missing file allowed")
+	}
 	writeFixture(t, path, []byte("plain"))
-	if status(path) != "Unlocked" {
+	if state := status(path); state != "Unlocked" || state.checkAction(true) != nil || state.checkAction(false) == nil {
 		t.Fatal("unlocked state wrong")
 	}
 	writeFixture(t, path+".age", []byte(ageHeader))
-	if !strings.HasPrefix(status(path), "Both copies") {
-		t.Fatal("conflict state hidden")
+	for _, target := range []string{path, path + ".age"} {
+		state := status(target)
+		if !strings.HasPrefix(string(state), "Both copies") || state.checkAction(true) == nil || state.checkAction(false) == nil {
+			t.Fatal("conflict state hidden or allowed")
+		}
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if status(path) != "Locked" || status(path+".age") != "Locked" {
-		t.Fatal("locked or moved vault state wrong")
-	}
-	if got, err := selectedFile(path+".age", false); err != nil || got != path+".age" {
-		t.Fatalf("moved vault not selected: %q, %v", got, err)
-	}
-	if _, err := selectedFile("", true); err == nil {
-		t.Fatal("operation allowed without setup")
+	for _, target := range []string{path, path + ".age"} {
+		state := status(target)
+		if state != "Locked" || state.checkAction(false) != nil || state.checkAction(true) == nil {
+			t.Fatal("locked or moved vault state wrong")
+		}
 	}
 }

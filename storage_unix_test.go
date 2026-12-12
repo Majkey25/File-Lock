@@ -20,6 +20,9 @@ func TestUnixQuotedFileNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if reloaded, err := cleanPath(got); err != nil || reloaded != got {
+			t.Fatalf("changed saved filename: %q to %q, %v", got, reloaded, err)
+		}
 		before, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
@@ -141,8 +144,8 @@ func TestUnixSourceReplacementIsNeverDeleted(t *testing.T) {
 	if err := removeSource(f, stageDir, before); err == nil {
 		t.Fatal("replacement source removed")
 	}
-	if err := cleanupStage(stageDir); err == nil {
-		t.Fatal("cleanup removed a quarantined source")
+	if err := cleanupStage(stageDir); err == nil || !strings.Contains(err.Error(), "recover") || !strings.Contains(err.Error(), "original") {
+		t.Fatalf("cleanup did not warn about the quarantined source: %v", err)
 	}
 	if string(contents(t, path+".moved")) != "original" || string(contents(t, filepath.Join(stageDir, "original"))) != "replacement" {
 		t.Fatal("source or replacement data lost")

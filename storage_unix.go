@@ -12,11 +12,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func cleanPath(input string) (string, error) {
-	path := strings.TrimSpace(input)
-	if len(path) >= 2 && path[0] == '"' && path[len(path)-1] == '"' {
-		path = path[1 : len(path)-1]
-	}
+func cleanLocalPath(path string) (string, error) {
 	if !filepath.IsAbs(path) || filepath.Clean(path) == "/" || strings.ContainsRune(path, 0) {
 		return "", errors.New("use a full file path, such as /home/me/Documents/notes.txt")
 	}

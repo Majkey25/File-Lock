@@ -163,7 +163,7 @@ func TestPrivateStagingACL(t *testing.T) {
 }
 
 func TestPathValidation(t *testing.T) {
-	for _, path := range []string{"", "relative.txt", `\\server\share\file`, `\\?\C:\file`, `C:\file:stream`, `C:\file.`, `C:\folder \file`} {
+	for _, path := range []string{"", "relative.txt", `\\server\share\file`, `\\?\C:\file`, `C:\file:stream`, `C:\file.`, `C:\file `, `C:\folder \file`} {
 		if _, err := cleanPath(path); err == nil {
 			t.Errorf("unsafe path accepted: %q", path)
 		}

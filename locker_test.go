@@ -169,6 +169,32 @@ func TestExistingDestinationsNeverOverwritten(t *testing.T) {
 	assertNoStages(t, dir)
 }
 
+func TestRelockMovedVaultKeepsExactPaths(t *testing.T) {
+	dir := t.TempDir()
+	neighbor := filepath.Join(dir, "notes")
+	plain := neighbor + "\u00a0"
+	vault := plain + ".AgE"
+	writeFixture(t, neighbor, []byte("other file"))
+	writeFixture(t, vault, makeAgeFixture(t, []byte("selected")))
+	if _, err := transform(vault, testPassword, false); err != nil {
+		t.Fatal(err)
+	}
+	if string(contents(t, plain)) != "selected" {
+		t.Fatal("unlock restored the wrong file")
+	}
+	output, err := transform(vault, testPassword, true)
+	if err != nil || filepath.Base(output) != filepath.Base(vault) || status(vault) != "Locked" {
+		t.Fatalf("relock lost the selected vault: %q, %v", output, err)
+	}
+	if _, err := os.Stat(plain); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("plaintext still exists: %v", err)
+	}
+	if string(contents(t, neighbor)) != "other file" {
+		t.Fatal("changed the neighboring file")
+	}
+	assertNoStages(t, dir)
+}
+
 func TestInvalidSources(t *testing.T) {
 	dir := t.TempDir()
 	plain := filepath.Join(dir, "plain.txt")
