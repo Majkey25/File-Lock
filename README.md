@@ -49,6 +49,21 @@ Locking `notes.txt` creates `notes.txt.age`. Unlocking restores `notes.txt`. The
 
 **Keep your passphrase and an independent backup. There is no password reset, backdoor or recovery key.**
 
+## Why both files might still be there
+
+When you lock `notes.txt`, the original stays in place while File Lock prepares the encrypted copy. The order matters if the destination already exists or cleanup fails.
+
+```mermaid
+flowchart TD
+    Input["notes.txt"] --> Stage["Encrypt in private staging"]
+    Stage --> Verify["Decrypt and compare hashes"]
+    Verify --> Publish{"Can publish notes.txt.age?"}
+    Publish -->|No| Keep["Keep the original"]
+    Publish -->|Yes| Remove["Try to remove the original"]
+```
+
+If the app reports that publishing succeeded but removal failed, inspect both paths before cleanup. [The file operation](locker.go) reports that case separately. See [recovery notes](docs/security.md) before retrying.
+
 ## How protection works
 
 File Lock uses the maintained [age library](https://github.com/FiloSottile/age) and its standard encrypted file format. Passphrase protection uses scrypt with work factor 18 and authenticated ChaCha20-Poly1305 encryption. Passphrases stay out of settings and command-line arguments.
