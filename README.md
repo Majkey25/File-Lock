@@ -91,6 +91,10 @@ go build -trimpath -o file-lock .
 
 On Windows, use `-o FileLock.exe`. Release packaging uses `pwsh -NoProfile -File scripts/build.ps1` on the target system. CI runs native tests and builds on Windows x64, Linux x64/ARM64 and macOS Intel/Apple Silicon before publishing release archives.
 
+## Contributing
+
+Anyone can contribute. See [Contributing](CONTRIBUTING.md) for the fork-and-PR process and how to check your change.
+
 ## License
 
 [MIT](LICENSE). Third-party license notices ship with every release.
