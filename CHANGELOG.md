@@ -1,3 +1,7 @@
+# File Lock v1.1.2
+
+* Reject file selections ending in a separator, `.` or `..` and keep the previous selection.
+
 # File Lock v1.1.1
 
 * Preserve significant whitespace in saved paths and the exact extension when relocking a moved vault.

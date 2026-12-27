@@ -103,3 +103,19 @@ func TestMenuStatesAndMovedVault(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupRejectsDirectorySyntaxForAFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "notes.txt")
+	writeFixture(t, path, []byte("selected"))
+	config := filepath.Join(dir, "target.txt")
+	writeFixture(t, config, []byte("previous"))
+	for _, input := range []string{path + string(os.PathSeparator), `"` + path + `/"`, path + "/.", path + "/missing/.."} {
+		if _, err := setup(bufio.NewReader(strings.NewReader(input+"\n")), config); err == nil {
+			t.Errorf("accepted directory syntax in %q", input)
+		}
+		if string(contents(t, config)) != "previous" {
+			t.Fatal("invalid selection changed the saved target")
+		}
+	}
+}

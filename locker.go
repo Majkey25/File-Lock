@@ -25,6 +25,9 @@ func cleanPath(path string) (string, error) {
 			path = path[1 : len(path)-1]
 		}
 	}
+	if _, name := filepath.Split(path); name == "" || name == "." || name == ".." {
+		return "", errors.New("the path must end with a file name")
+	}
 	return cleanLocalPath(path)
 }
 
